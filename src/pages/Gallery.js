@@ -1,10 +1,45 @@
 // import {PageDivider} from '../components/PageDivider'
 import React, { useState, useEffect } from 'react';
+import * as api from '../services/api';
 
 export function Gallery() {
-  const data = require('../data/gallery.json');
+  const [galleries, setGalleries] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedImage, setSelectedImage] = useState(null);
+  
+  useEffect(() => {
+    const fetchGalleries = async () => {
+      try {
+        setLoading(true);
+        // Fetch all photographers first
+        const photographers = await api.getPhotographers();
+        
+        // Fetch galleries for each photographer
+        const allGalleries = [];
+        for (const photographer of photographers) {
+          const galleriesData = await api.getGalleriesByPhotographer(photographer.id);
+          // Fetch photos for each gallery
+          const galleriesWithPhotos = await Promise.all(
+            galleriesData.map(async (gallery) => {
+              const photos = await api.getPhotosByGallery(gallery.id);
+              return { ...gallery, folderContent: photos, photographerName: photographer.name, photographerId: photographer.id };
+            })
+          );
+          allGalleries.push(...galleriesWithPhotos);
+        }
+        setGalleries(allGalleries);
+      } catch (err) {
+        setError(err.message);
+        console.error('Failed to fetch gallery data:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    
+    fetchGalleries();
+  }, []);
   
   const openModal = (imageUrl, alt, photographerName) => {
     setSelectedImage({ url: imageUrl, alt, photographerName });
@@ -15,16 +50,19 @@ export function Gallery() {
     setModalOpen(false);
   };
 
+  if (loading) return <div className="section page"><p>Loading galleries...</p></div>;
+  if (error) return <div className="section page"><p>Error: {error}</p></div>;
+
   /* isn't currently being used */
-  const galleryCardSections = Object.keys(data).map((index) => {
+  const galleryCardSections = galleries.map((gallery) => {
     return (
-      <div key={data[index].photographerId}>
+      <div key={gallery.id}>
         <div className="gallery-card-wrapper">
-          <GalleryCardHeader folder={data[index]}></GalleryCardHeader>
+          <GalleryCardHeader gallery={gallery}></GalleryCardHeader>
           <GalleryCard 
-            data={data[index].folderContent}
+            photos={gallery.folderContent}
             onImageClick={openModal}
-            photographerName={data[index].photographerName}
+            photographerName={gallery.photographerName}
           ></GalleryCard>
         </div>
       </div>
@@ -49,19 +87,21 @@ export function Gallery() {
 }
 
 export function GalleryCard(props) {
-  const galleryCardPhotos = Object.keys(props.data).map((index) => {
-    var photoName = props.data[index].photoName
-    if (photoName.length > 0) {
-      photoName = ("\"" + photoName + "\"").toUpperCase()
-    }
-    const photoUrl = props.data[index].photoUrl
+  const { photos = [], onImageClick, photographerName } = props;
+  
+  // Map photos to gallery card elements
+  const galleryCardPhotos = photos.map((photo) => {
+    const photoName = (photo.photo_name && photo.photo_name.length > 0) 
+      ? `"${photo.photo_name}"`.toUpperCase() 
+      : '';
+    const photoUrl = photo.photo_url;
     return (
-      <div className="gallery-card" key={index}>
+      <div className="gallery-card" key={photo.id}>
         <img 
           src={photoUrl} 
           alt={photoName} 
           className="gallery-img"
-          onClick={() => props.onImageClick(photoUrl, photoName, props.photographerName)}
+          onClick={() => onImageClick(photoUrl, photoName, photographerName)}
           style={{ cursor: 'pointer' }}
         />
         <div className="gallery-label">
@@ -70,12 +110,14 @@ export function GalleryCard(props) {
       </div>
     )
   })
-  return galleryCardPhotos
+  // Wrap array of elements in fragment to ensure proper React reconciliation
+  return <>{galleryCardPhotos}</>
 }
 
 export function GalleryCardHeader(props) {
-  const photographer = props.folder.photographerName
-  const folderName = props.folder.folderName
+  const { gallery } = props;
+  const photographer = gallery.photographerName || '';
+  const folderName = gallery.name || '';
 
   return (
       <div className="gallery-card">

@@ -14,6 +14,11 @@
 # api keys
 .env  
 
+# database (don't commit actual data)
+*.sqlite
+*.db
+/api/database.sqlite
+
 # misc
 .DS_Store
 .env
